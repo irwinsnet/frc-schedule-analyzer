@@ -1,0 +1,161 @@
+Generating all possible matchups. Teams: 24
+Matchups Generated: 2047276
+Removing matchups with same team on both sides.
+Matchups Remaining: 1345960
+Randomly shuffling matches...
+Done shuffling.
+Removing matches with repeated duels.
+Starting with 1,345,959 matches.
+Ending with 1,024,488 matches.
+Removing matches with repeated partnerships.
+Starting with 1,024,488 matches.
+Ending with 920,040 matches.
+Added match: frozenset({frozenset({4, 13, 15}), frozenset({9, 6, 23})})
+Removing matches with repeated duels.
+Starting with 920,039 matches.
+Ending with 660,812 matches.
+Removing matches with repeated partnerships.
+Starting with 660,812 matches.
+Ending with 578,292 matches.
+Added match: frozenset({frozenset({16, 20, 21}), frozenset({1, 22, 7})})
+Removing matches with repeated duels.
+Starting with 578,291 matches.
+Ending with 398,804 matches.
+Removing matches with repeated partnerships.
+Starting with 398,804 matches.
+Ending with 343,266 matches.
+Added match: frozenset({frozenset({17, 19, 6}), frozenset({8, 24, 5})})
+Removing matches with repeated duels.
+Starting with 343,265 matches.
+Ending with 253,613 matches.
+Removing matches with repeated partnerships.
+Starting with 253,613 matches.
+Ending with 225,111 matches.
+Added match: frozenset({frozenset({23, 21, 15}), frozenset({16, 12, 14})})
+Removing matches with repeated duels.
+Starting with 225,110 matches.
+Ending with 152,825 matches.
+Removing matches with repeated partnerships.
+Starting with 152,825 matches.
+Ending with 133,809 matches.
+Added match: frozenset({frozenset({18, 19, 13}), frozenset({1, 2, 17})})
+Removing matches with repeated duels.
+Starting with 133,808 matches.
+Ending with 79,169 matches.
+Removing matches with repeated partnerships.
+Starting with 79,169 matches.
+Ending with 64,008 matches.
+Added match: frozenset({frozenset({11, 12, 7}), frozenset({9, 3, 4})})
+Removing matches with repeated duels.
+Starting with 64,007 matches.
+Ending with 39,988 matches.
+Removing matches with repeated partnerships.
+Starting with 39,988 matches.
+Ending with 34,010 matches.
+Added match: frozenset({frozenset({8, 21, 14}), frozenset({10, 20, 13})})
+Removing matches with repeated duels.
+Starting with 34,009 matches.
+Ending with 20,718 matches.
+Removing matches with repeated partnerships.
+Starting with 20,718 matches.
+Ending with 17,433 matches.
+Added match: frozenset({frozenset({24, 22, 15}), frozenset({11, 1, 3})})
+Removing matches with repeated duels.
+Starting with 17,432 matches.
+Ending with 10,302 matches.
+Removing matches with repeated partnerships.
+Starting with 10,302 matches.
+Ending with 9,142 matches.
+Added match: frozenset({frozenset({17, 10, 23}), frozenset({2, 20, 7})})
+Removing matches with repeated duels.
+Starting with 9,141 matches.
+Ending with 5,178 matches.
+Removing matches with repeated partnerships.
+Starting with 5,178 matches.
+Ending with 4,572 matches.
+Added match: frozenset({frozenset({19, 4, 14}), frozenset({18, 3, 22})})
+Removing matches with repeated duels.
+Starting with 4,571 matches.
+Ending with 2,920 matches.
+Removing matches with repeated partnerships.
+Starting with 2,920 matches.
+Ending with 2,690 matches.
+Added match: frozenset({frozenset({17, 13, 5}), frozenset({16, 10, 15})})
+Removing matches with repeated duels.
+Starting with 2,689 matches.
+Ending with 1,527 matches.
+Removing matches with repeated partnerships.
+Starting with 1,527 matches.
+Ending with 1,268 matches.
+Added match: frozenset({frozenset({24, 20, 14}), frozenset({9, 2, 12})})
+Removing matches with repeated duels.
+Starting with 1,267 matches.
+Ending with 740 matches.
+Removing matches with repeated partnerships.
+Starting with 740 matches.
+Ending with 603 matches.
+Added match: frozenset({frozenset({3, 23, 7}), frozenset({1, 18, 5})})
+Removing matches with repeated duels.
+Starting with 602 matches.
+Ending with 295 matches.
+Removing matches with repeated partnerships.
+Starting with 295 matches.
+Ending with 263 matches.
+Added match: frozenset({frozenset({16, 19, 11}), frozenset({10, 6, 14})})
+Removing matches with repeated duels.
+Starting with 262 matches.
+Ending with 73 matches.
+Removing matches with repeated partnerships.
+Starting with 73 matches.
+Ending with 46 matches.
+Added match: frozenset({frozenset({8, 2, 18}), frozenset({21, 12, 5})})
+Removing matches with repeated duels.
+Starting with 45 matches.
+Ending with 30 matches.
+Removing matches with repeated partnerships.
+Starting with 30 matches.
+Ending with 24 matches.
+Added match: frozenset({frozenset({19, 24, 3}), frozenset({16, 13, 23})})
+Removing matches with repeated duels.
+Starting with 23 matches.
+Ending with 11 matches.
+Removing matches with repeated partnerships.
+Starting with 11 matches.
+Ending with 10 matches.
+Added match: frozenset({frozenset({8, 10, 22}), frozenset({9, 18, 15})})
+Removing matches with repeated duels.
+Starting with 9 matches.
+Ending with 4 matches.
+Removing matches with repeated partnerships.
+Starting with 4 matches.
+Ending with 4 matches.
+Added match: frozenset({frozenset({1, 21, 13}), frozenset({11, 4, 5})})
+Removing matches with repeated duels.
+Starting with 3 matches.
+Ending with 2 matches.
+Removing matches with repeated partnerships.
+Starting with 2 matches.
+Ending with 2 matches.
+Added match: frozenset({frozenset({2, 14, 22}), frozenset({8, 6, 7})})
+There are no remaining compliant candidates.
+Candidates remaining: 2
+Match Schedule: 1   : {4, 13, 15}, {9, 6, 23}
+2   : {1, 22, 7}, {16, 20, 21}
+3   : {8, 24, 5}, {17, 19, 6}
+4   : {16, 12, 14}, {23, 21, 15}
+5   : {1, 2, 17}, {18, 19, 13}
+6   : {9, 3, 4}, {11, 12, 7}
+7   : {8, 21, 14}, {10, 20, 13}
+8   : {11, 1, 3}, {24, 22, 15}
+9   : {2, 20, 7}, {17, 10, 23}
+10  : {18, 3, 22}, {19, 4, 14}
+11  : {17, 13, 5}, {16, 10, 15}
+12  : {9, 2, 12}, {24, 20, 14}
+13  : {1, 18, 5}, {3, 23, 7}
+14  : {10, 6, 14}, {16, 19, 11}
+15  : {8, 2, 18}, {21, 12, 5}
+16  : {19, 24, 3}, {16, 13, 23}
+17  : {8, 10, 22}, {9, 18, 15}
+18  : {1, 21, 13}, {11, 4, 5}
+19  : {2, 14, 22}, {8, 6, 7}
+Match Counts: {1: 5, 2: 5, 3: 5, 4: 4, 5: 5, 6: 4, 7: 5, 8: 5, 9: 4, 10: 5, 11: 4, 12: 4, 13: 6, 14: 6, 15: 5, 16: 5, 17: 4, 18: 5, 19: 5, 20: 4, 21: 5, 22: 5, 23: 5, 24: 4}

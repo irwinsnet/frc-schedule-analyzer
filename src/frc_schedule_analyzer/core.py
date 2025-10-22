@@ -1,0 +1,319 @@
+"""Analyze FRC match scheduling possibilities."""
+
+import copy
+import datetime
+import itertools
+import logging
+import math
+import random
+from typing import Optional, Sequence
+
+import tqdm
+
+
+logger = logging.getLogger(__name__)
+
+
+def configure_logger(fname: Optional[str] = None) -> None:
+    """Setup the logger to log to both a file and the screen."""
+    logger.setLevel(logging.INFO)
+    if fname is None:
+        fname = f"frc-sched-{datetime.datetime.now().strftime("%Y%m%d_%H%M")}.log"
+    file_handler = logging.FileHandler(filename=fname)
+    logger.addHandler(file_handler)
+    stream_handler = logging.StreamHandler()
+    logger.addHandler(stream_handler)
+
+
+configure_logger()
+
+
+# Allow sequences so we don't have to type 'frozenset' every time we create a Matchup.
+SideType = Sequence[int] | frozenset[int]
+
+
+class Matchup:
+    """An FRC match with two sides of three robots each."""
+
+    side_a: frozenset[int]
+    """A set of three teams."""
+    side_b: frozenset[int]
+    """A set of three teams."""
+
+    def __init__(self, side_a: SideType, side_b: SideType):
+        if len(side_a) != 3 or len(side_b) != 3:
+            raise ValueError("Must be 3 teams on each side!")
+        self.side_a = frozenset(side_a)
+        self.side_b = frozenset(side_b)
+
+    @property
+    def matchup(self) -> frozenset[frozenset[int]]:
+        """A set of two sides, where each side is a set of 3 teams."""
+        return frozenset([self.side_a, self.side_b])
+
+    @property
+    def teams(self) -> frozenset[int]:
+        """All six teams assigned to a match."""
+        return frozenset(self.side_a | self.side_b)
+
+    @property
+    def partners(self) -> frozenset[frozenset[int]]:
+        """Pairs of teams assigned to the same side."""
+        return frozenset(
+            frozenset(frozenset(p1) for p1 in itertools.combinations(self.side_a, 2))
+            | frozenset(frozenset(p2) for p2 in itertools.combinations(self.side_b, 2))
+        )
+
+    @property
+    def duels(self) -> frozenset[frozenset[int]]:
+        """Pairs of teams on opposite sides."""
+        return frozenset(
+            frozenset(d) for d in itertools.product(self.side_a, self.side_b)
+        )
+
+    def no_duplicate_teams(self) -> bool:
+        """False if same team on both sides."""
+        return len(self.side_a & self.side_b) == 0
+
+    def __str__(self) -> str:
+        """String representation."""
+        return f"{set(self.side_a)}, {set(self.side_b)}"
+
+
+class MatchupGenerator:
+    """Generate all possible team matchups for a competition.
+
+    The teams property lists the teams at the competition.
+    Teams are numbered sequentially starting at 1.
+
+    A side is a set of three teams. Sides are implemented with as Python
+    frozensets and they don't have alliance or station assignments. For example,
+    the two alliances {R1: 1, R2: 2, R3: 3} and {B1: 3, B2: 1, B3: 2} map to the
+    same side: {1, 2, 3}
+    """
+
+    teams: list[int]
+    """List of teams at the competition, numbered sequentially."""
+    sides: list[frozenset[int]]
+    """A group of three teams that are assigned to an alliance."""
+    matchups: list[Matchup]
+    """All possible alliance matchups."""
+
+    @property
+    def num_teams(self) -> int:
+        """Number of FRC teams at the competition."""
+        return len(self.teams)
+
+    @property
+    def num_sides(self) -> int:
+        """Number of possible sides."""
+        return len(self.sides)
+
+    @staticmethod
+    def calculate_quantity_sides(num_teams: int) -> int:
+        """Calculate the number of possible sides."""
+        return (
+            math.factorial(num_teams)
+            // math.factorial(num_teams - 3)
+            // math.factorial(3)
+        )
+
+    @classmethod
+    def calculate_quantity_matchups(cls, num_teams: int) -> int:
+        """Calculate the total number of possible matchups.
+
+        This number includes matchups where the same team is assigned
+        to both sides.
+        """
+        num_sides = cls.calculate_quantity_sides(num_teams)
+        return num_sides * (num_sides - 1) // 2
+
+    def __len__(self) -> int:
+        """Number of possible matchups."""
+        return len(self.matchups)
+
+    def generate_matchups(self, num_teams: int) -> None:
+        """Generate the matchups list, containing all possible pairs of sides."""
+        self._generate_sides(num_teams)
+        logger.info("Generating all possible matchups. Teams: %s", self.num_teams)
+        self.matchups = [
+            Matchup(pair[0], pair[1])
+            for pair in tqdm.tqdm(
+                itertools.combinations(self.sides, 2), mininterval=1.0
+            )
+        ]
+        logger.info("Matchups Generated: %s", len(self))
+        logger.info("Removing matchups with same team on both sides.")
+        self.matchups = list(filter(lambda m: m.no_duplicate_teams(), self.matchups))
+        logger.info("Matchups Remaining: %s", len(self))
+
+    def _generate_sides(self, num_teams: int) -> None:
+        """Generate all possible sides."""
+        if num_teams < 6:
+            raise ValueError("Not enough teams")
+        self.teams = list(range(1, num_teams + 1))
+        self.sides = [
+            frozenset(teams3) for teams3 in itertools.combinations(self.teams, 3)
+        ]
+
+    def get_all_matchups(self) -> list[Matchup]:
+        """Copy and return the list of all possible matchups."""
+        return copy.copy(self.matchups)
+
+
+class Schedule:
+    """A match schedule for an FRC competition."""
+
+    num_teams: int
+    """Number of teams at the competition."""
+    candidates: list[Matchup]
+    """All possible compliant matchups for unscheduled matches."""
+    sched: list[Matchup]
+    """Match schedule."""
+    matches_per_team: int
+    """Number of matches for each team during qualifications."""
+    min_turnaround: int
+    """Minimum difference between subsequent matches for a single team."""
+    max_duels: int
+    """Maximum number of times a pair of teams can oppose each other."""
+    max_partnerships: int
+    """Maximum number of times two teams can be on the same side."""
+    match_counts: dict[int, int]
+    """Number of scheduled matches (value) for each team (key)."""
+    pair_counts: dict[frozenset[int], list[int]]
+    """Number of duels and partnerships for every pair of teams.
+    
+    Key: pair of teams as a two-length frozenset.
+    Value: two-element list with number of duels (1st) and partnerships (2nd).
+    """
+
+    def __init__(self, all_matchups: MatchupGenerator) -> None:
+        """Initialize possible matches."""
+        self.num_teams = len(all_matchups.teams)
+        self.candidates = all_matchups.get_all_matchups()
+        self.sched = []
+        self.matches_per_team = 12
+        self.min_turnaround = 1
+        self.match_counts = {team: 0 for team in all_matchups.teams}
+        self.pair_counts = {
+            frozenset(pair): [0, 0]
+            for pair in itertools.combinations(all_matchups.teams)
+        }
+
+    def shuffle_candidates(self) -> None:
+        """Randomly shuffle possible matches."""
+        logger.info("Randomly shuffling matches...")
+        random.shuffle(self.candidates)
+        logger.info("Done shuffling.")
+
+    def __len__(self) -> int:
+        """Number of matches on schedule."""
+        return len(self.sched)
+
+    @property
+    def len_candidates(self) -> int:
+        """Number of matches that are still possible."""
+        return len(self.candidates)
+
+    def add_match(self) -> bool:
+        """Add a match to the schedule.
+        
+        Return True if a compliant candidate was found. Otherwise return False.
+        """
+        candidate = self._get_candidate_with_adequate_turnaround()
+        if candidate is None:
+            logger.info("There are no remaining compliant candidates.")
+            logger.info("Candidates remaining: %s", self.len_candidates)
+            logger.info("Match Schedule: %s", str(self))
+            logger.info("Match Counts: %s", self.match_counts)
+            return False
+        self.sched.append(candidate)
+        self._increment_match_counts(candidate)
+        self.remove_candidates_that_exceed_max_team_matches(candidate)
+        self.remove_duplicate_duels_from_candidates(candidate)
+        self.remove_duplicate_partners_from_candidates(candidate)
+        logger.info("Added match: %s", candidate.matchup)
+        return True
+
+    def _get_candidate_with_adequate_turnaround(self) -> Optional[Matchup]:
+        """Get a candidate that adheres to turnaround and match-count rules.
+
+        Return None if there are no remaining compliant matches.
+        """
+        # Identify teams that played in a recent match
+        min_turnaround_teams: set[int] = set()
+        for matchup in self.sched[-self.min_turnaround :]:
+            min_turnaround_teams = min_turnaround_teams | matchup.teams
+        candidate_index = len(self.candidates) - 1
+        try:
+            candidate = self.candidates[candidate_index]
+            # Scan candidates for matchup with no teams that recently played.
+            while len(candidate.teams & min_turnaround_teams) > 0:
+                candidate_index -= 1
+                candidate = self.candidates[candidate_index]
+        except IndexError:
+            # There are no remaining matchup candidates that are compliant.
+            return None
+        return self.candidates.pop(candidate_index)
+
+    def _is_team_maxed_out(self, matchup: Matchup) -> bool:
+        """Return True if one or more teams at max number of matches."""
+        return (
+            max(self.match_counts[team] for team in matchup.teams)
+            >= self.matches_per_team
+        )
+    
+    def _update_pair_counts(self, matchup: Matchup) -> None:
+        """Count duels and partnerships."""
+        for duel in matchup.duels:
+            self.pair_counts[duel][0] += 1
+        for partnership in matchup.partners:
+            self.pair_counts[partnership] += 1
+
+    def _increment_match_counts(self, matchup: Matchup) -> None:
+        """Track how many matches every team appears in."""
+        for team in matchup.teams:
+            self.match_counts[team] += 1
+
+    def remove_candidates_that_exceed_max_team_matches(self) -> None:
+        """Remove candidates for teams scheduled for max number of matches."""
+        maxed_out_teams = frozenset(
+            team for team, count in self.match_counts.items()
+            if count >= self.matches_per_team
+        )
+        if len(maxed_out_teams) > 0:
+            new_candidates: list[Matchup] = []
+            for candidate in tqdm.tqdm(self.candidates, mininterval=1):
+                if len(maxed_out_teams & candidate.teams) == 0:
+                    new_candidates.append(candidate)
+            self.candidates = new_candidates
+
+    def remove_duplicate_duels_from_candidates(self, matchup: Matchup) -> None:
+        """Remove possible matches that repeat duels."""
+        new_candidates: list[Matchup] = []
+        logger.info("Removing matches with repeated duels.")
+        logger.info(f"Starting with {self.len_candidates:,} matches.")
+        duels = matchup.duels
+        for possible_matchup in tqdm.tqdm(self.candidates, mininterval=1):
+            if len(duels & possible_matchup.duels) == 0:
+                new_candidates.append(possible_matchup)
+        self.candidates = new_candidates
+        logger.info(f"Ending with {self.len_candidates:,} matches.")
+
+    def remove_duplicate_partners_from_candidates(self, matchup: Matchup) -> None:
+        """Remove possible matches that repeat partnerships."""
+        new_possibles: list[Matchup] = []
+        logger.info("Removing matches with repeated partnerships.")
+        logger.info(f"Starting with {self.len_candidates:,} matches.")
+        partners = matchup.partners
+        for possible_matchup in tqdm.tqdm(self.candidates, mininterval=1):
+            if len(partners & possible_matchup.partners) == 0:
+                new_possibles.append(possible_matchup)
+        self.candidates = new_possibles
+        logger.info(f"Ending with {self.len_candidates:,} matches.")
+
+    def __str__(self) -> str:
+        """String representation."""
+        return "\n".join(
+            [f"{num + 1:<4}: {str(mch)}" for num, mch in enumerate(self.sched)]
+        )

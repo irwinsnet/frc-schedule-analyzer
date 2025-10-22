@@ -1,0 +1,17 @@
+[project]
+name = "frc-schedule-analyzer"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "jupyterlab>=4.4.9",
+    "tqdm>=4.67.1",
+]
+
+[project.scripts]
+frc-schedule-analyzer = "frc_schedule_analyzer:main"
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
