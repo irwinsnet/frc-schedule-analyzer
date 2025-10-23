@@ -11,3 +11,4 @@ wheels/
 
 # Custom
 tests/output
+frc-sched-*.log
