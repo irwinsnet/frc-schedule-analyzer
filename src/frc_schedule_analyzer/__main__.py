@@ -16,7 +16,7 @@ def build_parser():
 
 def analyze_schedule(num_teams):
     """Run the schedule analyzer."""
-    matchup_generator = fsched.MatchupGenerator()
+    matchup_generator = fsched.CandidateGenerator()
     matchup_generator.generate_matchups(num_teams)
     schedule = fsched.Schedule(matchup_generator)
     schedule.shuffle_candidates()

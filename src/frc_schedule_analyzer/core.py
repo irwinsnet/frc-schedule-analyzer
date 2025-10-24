@@ -33,7 +33,13 @@ SideType = Sequence[int] | frozenset[int]
 
 
 class Matchup:
-    """An FRC match with two sides of three robots each."""
+    """An FRC match with two sides of three robots each.
+    
+    A side is a set of three teams. Sides are implemented with as Python
+    frozensets and they don't have alliance or station assignments. For example,
+    the two alliances {R1: 1, R2: 2, R3: 3} and {B1: 3, B2: 1, B3: 2} map to the
+    same side: {1, 2, 3}
+    """
 
     side_a: frozenset[int]
     """A set of three teams."""
@@ -80,24 +86,22 @@ class Matchup:
         return f"{set(self.side_a)}, {set(self.side_b)}"
 
 
-class MatchupGenerator:
+class CandidateGenerator:
     """Generate all possible team matchups for a competition.
+
+    A possible matchup that could be added to the schedule is called a
+    candidate.
 
     The teams property lists the teams at the competition.
     Teams are numbered sequentially starting at 1.
-
-    A side is a set of three teams. Sides are implemented with as Python
-    frozensets and they don't have alliance or station assignments. For example,
-    the two alliances {R1: 1, R2: 2, R3: 3} and {B1: 3, B2: 1, B3: 2} map to the
-    same side: {1, 2, 3}
     """
 
     teams: list[int]
     """List of teams at the competition, numbered sequentially."""
     sides: list[frozenset[int]]
-    """A group of three teams that are assigned to an alliance."""
-    matchups: list[Matchup]
-    """All possible alliance matchups."""
+    """All possible sides."""
+    _candidates: list[Matchup]
+    """All possible matchups."""
 
     @property
     def num_teams(self) -> int:
@@ -109,34 +113,19 @@ class MatchupGenerator:
         """Number of possible sides."""
         return len(self.sides)
 
-    @staticmethod
-    def calculate_quantity_sides(num_teams: int) -> int:
-        """Calculate the number of possible sides."""
-        return (
-            math.factorial(num_teams)
-            // math.factorial(num_teams - 3)
-            // math.factorial(3)
-        )
-
-    @classmethod
-    def calculate_quantity_matchups(cls, num_teams: int) -> int:
-        """Calculate the total number of possible matchups.
-
-        This number includes matchups where the same team is assigned
-        to both sides.
-        """
-        num_sides = cls.calculate_quantity_sides(num_teams)
-        return num_sides * (num_sides - 1) // 2
-
     def __len__(self) -> int:
         """Number of possible matchups."""
-        return len(self.matchups)
-
+        return len(self._candidates)
+    
+    def __getitem__(self, index: int) -> Matchup:
+        """Extract a candidate."""
+        return self._candidates[index]
+    
     def generate_matchups(self, num_teams: int) -> None:
         """Generate the matchups list, containing all possible pairs of sides."""
         self._generate_sides(num_teams)
         logger.info("Generating all possible matchups. Teams: %s", self.num_teams)
-        self.matchups = [
+        self._candidates = [
             Matchup(pair[0], pair[1])
             for pair in tqdm.tqdm(
                 itertools.combinations(self.sides, 2), mininterval=1.0
@@ -144,7 +133,7 @@ class MatchupGenerator:
         ]
         logger.info("Matchups Generated: %s", len(self))
         logger.info("Removing matchups with same team on both sides.")
-        self.matchups = list(filter(lambda m: m.no_duplicate_teams(), self.matchups))
+        self._candidates = list(filter(lambda m: m.no_duplicate_teams(), self._candidates))
         logger.info("Matchups Remaining: %s", len(self))
 
     def _generate_sides(self, num_teams: int) -> None:
@@ -156,9 +145,46 @@ class MatchupGenerator:
             frozenset(teams3) for teams3 in itertools.combinations(self.teams, 3)
         ]
 
-    def get_all_matchups(self) -> list[Matchup]:
+    def copy_all_matchups(self) -> list[Matchup]:
         """Copy and return the list of all possible matchups."""
-        return copy.copy(self.matchups)
+        return copy.copy(self._candidates)
+    
+    @staticmethod
+    def calculate_quantity_sides(num_teams: int) -> int:
+        """Calculate the total number of possible sides.
+
+        This method is for testing and explanatory purposes. The combinatoric
+        methods from the itertools package will generate the correct number of
+        sides.
+        
+        A side is a set of three teams. If N := number of teams, and there are
+        x teams on a side (x will always be 3), then
+        number of sides = N! / (N-x)! / x!
+        """
+        return (
+            math.factorial(num_teams) // math.factorial(num_teams - 3) // 6
+        )
+
+    @classmethod
+    def calculate_quantity_candidates(cls, num_teams: int) -> int:
+        """Calculate total number of possible matchups.
+
+        This method is for testing and explanatory purposes. The combinatoric
+        methods from the itertools package will generate the correct number of
+        sides.
+
+        If S(N) := number of possible sides when there are N teams and
+        x := number of teams on a side (x will always be 3), then:
+        number of candidates = S(N) * S(N-x) / 2!
+
+        Note: The value 2 comes from their being 2 sides in a matchup. 2! is
+        the total number of permutations of 2 items.
+        """
+        return (
+            cls.calculate_quantity_sides(num_teams) *
+            cls.calculate_quantity_sides(num_teams - 3) //
+            2
+        )
 
 
 class Schedule:
@@ -186,7 +212,7 @@ class Schedule:
 
     def __init__(
         self,
-        all_matchups: MatchupGenerator,
+        all_matchups: CandidateGenerator,
         matches_per_team: int = 12,
         min_turnaround: int = 1,
         max_duels: int = 1,
@@ -194,7 +220,7 @@ class Schedule:
     ) -> None:
         """Initialize all possible matches."""
         self._num_teams = len(all_matchups.teams)
-        self.candidates = all_matchups.get_all_matchups()
+        self.candidates = all_matchups.copy_all_matchups()
         self._matches_per_team = matches_per_team
         self.min_turnaround = min_turnaround
         self.max_duels = max_duels
@@ -226,6 +252,10 @@ class Schedule:
     def __len__(self) -> int:
         """Number of matches on schedule."""
         return len(self.sched)
+    
+    def __getitem__(self, index) -> Matchup:
+        """Retrive a scheduled matchup."""
+        return self.sched[index]
 
     @property
     def len_candidates(self) -> int:

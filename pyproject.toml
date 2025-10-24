@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "jupyterlab>=4.4.9",
+    "rich>=14.2.0",
     "tqdm>=4.67.1",
 ]
 
@@ -15,3 +16,8 @@ fsched = "frc_schedule_analyzer.__main__:main"
 [build-system]
 requires = ["uv_build>=0.9.5,<0.10.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+]

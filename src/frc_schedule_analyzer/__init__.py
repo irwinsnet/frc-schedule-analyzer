@@ -1,1 +1,1 @@
-from frc_schedule_analyzer.core import Matchup, MatchupGenerator, Schedule
+from frc_schedule_analyzer.core import Matchup, CandidateGenerator, Schedule

@@ -1,10 +1,11 @@
-import datetime
+import math
 import pathlib
 import shutil
 
 import pytest
+import rich
 
-import fsched
+import frc_schedule_analyzer as fsched
 
 OUTPUT_PATH = pathlib.Path(__file__).parent / "output"
 DATA_PATH = pathlib.Path(__file__).parent / "data"
@@ -23,10 +24,18 @@ def output_path() -> pathlib.Path:
     return OUTPUT_PATH
 
 
+@pytest.fixture(scope="session")
+def generator24() -> fsched.CandidateGenerator:
+    """A matchup generator with 24 teams."""
+    generator = fsched.CandidateGenerator()
+    generator.generate_matchups(24)
+    return generator
+
+
 class TestMatchup:
     """Test matchup functionality."""
 
-    def test_machup_properties(self) -> None:
+    def test_matchup_properties(self) -> None:
         """Test team, duels, and partners."""
         # Act
         matchup = fsched.Matchup((1, 2, 3), (4, 5, 6))
@@ -45,10 +54,61 @@ class TestMatchup:
         assert matchup.duels == expected_duels
 
 
+class TestGenerator:
+    """Generate matchup candidates."""
+
+    def test_generate_candidates(self) -> None:
+        """Generate matchup candidates."""
+        # Arrange
+        generator = fsched.CandidateGenerator()
+        num_teams = 12
+        # Act
+        generator.generate_matchups(num_teams)
+        # Assert
+        assert generator.num_sides == generator.calculate_quantity_sides(num_teams)
+        assert len(generator) == generator.calculate_quantity_candidates(num_teams)
+
+    def test_copy_candidates(self) -> None:
+        """Copy the list of matchups."""
+        # Arrange
+        generator = fsched.CandidateGenerator()
+        num_teams = 12
+        generator.generate_matchups(num_teams)
+        # Act
+        candidates = generator.copy_all_matchups()
+        # Assert
+        assert id(candidates) != id(generator._candidates)  # We made a copy.
+        assert isinstance(candidates, list)
+        assert len(candidates) == len(generator)
+        for copied_matchup, matchup in zip(candidates, generator._candidates):
+            assert isinstance(matchup, fsched.Matchup)
+            assert id(copied_matchup) == id(matchup)  # We did NOT make a deep copy!
+    
+
+        
+
+
+
+class TestSchedule:
+    """Test the Schedule class."""
+
+    def test_sched(self, generator24) -> None:
+        # Arrange
+        sched = fsched.Schedule(generator24)
+        sched.shuffle_candidates()
+        # Act
+        sched.add_match()
+        rich.print(sched[0])
+        
+
+
+
+
+
 def test_generator() -> None:
     """Calculate all possible matchups."""
     # Arrange
-    mgen = fsched.MatchupGenerator()
+    mgen = fsched.CandidateGenerator()
     num_teams = 18
     # Act
     mgen.generate_matchups(num_teams)

@@ -10,5 +10,6 @@ wheels/
 .venv
 
 # Custom
+.vscode
 tests/output
 frc-sched-*.log
