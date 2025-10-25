@@ -1,7 +1,7 @@
 """Command line interface."""
 import argparse
 
-import frc_schedule_analyzer as fsched
+import frc_schedule_explorer as fsched
 
 
 def build_parser():

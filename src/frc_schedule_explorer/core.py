@@ -3,29 +3,28 @@
 import copy
 import datetime
 import itertools
-import logging
 import math
 import random
 from typing import Optional, Sequence
 
+from loguru import logger
 import tqdm
 
 
-logger = logging.getLogger(__name__)
 
 
-def configure_logger(fname: Optional[str] = None) -> None:
-    """Setup the logger to log to both a file and the screen."""
-    logger.setLevel(logging.INFO)
-    if fname is None:
-        fname = f"frc-sched-{datetime.datetime.now().strftime("%Y%m%d_%H%M")}.log"
-    file_handler = logging.FileHandler(filename=fname)
-    logger.addHandler(file_handler)
-    stream_handler = logging.StreamHandler()
-    logger.addHandler(stream_handler)
+# def configure_logger(fname: Optional[str] = None) -> None:
+#     """Setup the logger to log to both a file and the screen."""
+#     logger.setLevel(logging.INFO)
+#     if fname is None:
+#         fname = f"frc-sched-{datetime.datetime.now().strftime("%Y%m%d_%H%M")}.log"
+#     file_handler = logging.FileHandler(filename=fname)
+#     # logger.addHandler(file_handler)
+#     stream_handler = logging.StreamHandler()
+#     logger.addHandler(stream_handler)
 
 
-configure_logger()
+# configure_logger()
 
 
 # Allow sequences so we don't have to type 'frozenset' every time we create a Matchup.
@@ -63,7 +62,7 @@ class Matchup:
         return frozenset(self.side_a | self.side_b)
 
     @property
-    def partners(self) -> frozenset[frozenset[int]]:
+    def partnerships(self) -> frozenset[frozenset[int]]:
         """Pairs of teams assigned to the same side."""
         return frozenset(
             frozenset(frozenset(p1) for p1 in itertools.combinations(self.side_a, 2))
@@ -201,9 +200,9 @@ class Schedule:
     """Maximum number of times a pair of teams can oppose each other."""
     max_partnerships: int
     """Maximum number of times two teams can be on the same side."""
-    _match_counts: dict[int, int]
+    match_counts: dict[int, int]
     """Number of scheduled matches (value) for each team (key)."""
-    _pair_counts: dict[frozenset[int], list[int]]
+    pair_counts: dict[frozenset[int], list[int]]
     """Number of duels and partnerships for every pair of teams.
     
     Key: pair of teams as a two-length frozenset.
@@ -226,8 +225,8 @@ class Schedule:
         self.max_duels = max_duels
         self.max_partnerships = max_partnerships
         self.sched = []
-        self._match_counts = {team: 0 for team in all_matchups.teams}
-        self._pair_counts = {
+        self.match_counts = {team: 0 for team in all_matchups.teams}
+        self.pair_counts = {
             frozenset(pair): [0, 0]
             for pair in itertools.combinations(all_matchups.teams, 2)
         }
@@ -262,8 +261,13 @@ class Schedule:
         """Number of matches that are still possible."""
         return len(self.candidates)
 
-    def add_match(self) -> bool:
+    def add_match(self, remove_noncompliant_candidates: bool = True) -> bool:
         """Add a match to the schedule.
+
+        Args:
+            remove_noncompliant_candidates: Remove candidates that became
+            non-compliant after adding a new match. Defaults to True, but can
+            be set to False for testing. 
         
         Return True if a compliant candidate was found. Otherwise return False.
         """
@@ -272,29 +276,34 @@ class Schedule:
             logger.info("There are no remaining compliant candidates.")
             logger.info("Candidates remaining: %s", self.len_candidates)
             logger.info("Match Schedule: %s", str(self))
-            logger.info("Match Counts: %s", self._match_counts)
+            logger.info("Match Counts: %s", self.match_counts)
             return False
         self.sched.append(candidate)
         self._increment_match_and_pair_counts(candidate)
-        self._remove_candidates_that_exceed_max_team_matches()
-        self.remove_ineligible_duels_from_candidates()
-        self.remove_duplicate_partners_from_candidates()
+        if remove_noncompliant_candidates:
+            self.remove_noncompliant_candidates()
         logger.info("Added match: %s", candidate.matchup)
         return True
+    
+    def remove_noncompliant_candidates(self) -> None:
+        """Remove candidates that don't comply with the match scheduling policy."""
+        self.remove_candidates_exceed_max_team_matches()
+        self.remove_candidates_exceed_max_duels()
+        self.remove_candidates_exceed_max_partnerships()
     
     def _increment_match_and_pair_counts(self, matchup: Matchup) -> None:
         """Track how many matches every team appears in."""
         for team in matchup.teams:
-            self._match_counts[team] += 1
+            self.match_counts[team] += 1
         for duel in matchup.duels:
-            self._pair_counts[duel][0] += 1
-        for partnership in matchup.partners:
-            self._pair_counts[partnership][1] += 1
+            self.pair_counts[duel][0] += 1
+        for partnership in matchup.partnerships:
+            self.pair_counts[partnership][1] += 1
 
-    def _remove_candidates_that_exceed_max_team_matches(self) -> None:
+    def remove_candidates_exceed_max_team_matches(self) -> None:
         """Remove candidates for teams scheduled for max number of matches."""
         maxed_out_teams = frozenset(
-            team for team, count in self._match_counts.items()
+            team for team, count in self.match_counts.items()
             if count >= self._matches_per_team
         )
         if len(maxed_out_teams) > 0:
@@ -328,55 +337,73 @@ class Schedule:
     def _is_team_maxed_out(self, matchup: Matchup) -> bool:
         """Return True if one or more teams at max number of matches."""
         return (
-            max(self._match_counts[team] for team in matchup.teams)
+            max(self.match_counts[team] for team in matchup.teams)
             >= self._matches_per_team
         )
-    
-    def _update_pair_counts(self, matchup: Matchup) -> None:
-        """Count duels and partnerships."""
-        for duel in matchup.duels:
-            self._pair_counts[duel][0] += 1
-        for partnership in matchup.partners:
-            self._pair_counts[partnership] += 1
 
-    def remove_ineligible_duels_from_candidates(self) -> None:
-        """Remove possible matches that repeat duels."""
-        ineligible_duels = frozenset(
-            pair for pair, counts in self._pair_counts.items()
-            if counts[0] > self.max_duels
+    def remove_candidates_exceed_max_duels(
+        self
+    ) -> tuple[frozenset[frozenset[int]], list[Matchup]]:
+        """Remove candidates with duels that exceed the max duels limit.
+        
+        Returns:
+        For testing purposes, returns a tuple with two elements:
+        1. A frozenset of duels where the maximum number of occurrences are
+           already scheduled.
+        2. A list of non-compliant candidates that were removed from the
+           eligible candidates list.
+        """
+        non_compliant_duels = frozenset(
+            pair for pair, counts in self.pair_counts.items()
+            if counts[0] >= self.max_duels
         )
-        if len(ineligible_duels) == 0:
+        if len(non_compliant_duels) == 0:
             logger.info("No duels exceed max count.")
-            return
-        new_candidates: list[Matchup] = []
+            return None, None
+        compliant_candidates: list[Matchup] = []
+        non_compliant_candidates: list[Matchup] = []
         logger.info("Removing matches with repeated duels.")
         logger.info(f"Starting with {self.len_candidates:,} matches.")
-        for possible_matchup in tqdm.tqdm(self.candidates, mininterval=1):
-            if len(ineligible_duels & possible_matchup.duels) == 0:
-                new_candidates.append(possible_matchup)
-        self.candidates = new_candidates
+        for candidate in tqdm.tqdm(self.candidates, mininterval=1):
+            if len(non_compliant_duels & candidate.duels) == 0:
+                compliant_candidates.append(candidate)
+            else:
+                non_compliant_candidates.append(candidate)
+        self.candidates = compliant_candidates
         logger.info(f"Ending with {self.len_candidates:,} matches.")
+        return non_compliant_duels, non_compliant_candidates
 
-    def remove_duplicate_partners_from_candidates(self) -> None:
-        """Remove possible matches that repeat partnerships."""
-        ineligible_partnerships = frozenset(
-            pair for pair, counts in self._pair_counts.items()
-            if counts[1] > self.max_duels
+    def remove_candidates_exceed_max_partnerships(
+        self
+    ) -> tuple[frozenset[frozenset[int]], list[Matchup]]:
+        """Remove possible matches that exceed the max number of partnerships."""
+        non_compliant_partnerships = frozenset(
+            pair for pair, counts in self.pair_counts.items()
+            if counts[1] >= self.max_duels
         )
-        if len(ineligible_partnerships) == 0:
+        if len(non_compliant_partnerships) == 0:
             logger.info("No partnerships exceed max count.")
             return
-        new_possibles: list[Matchup] = []
+        compliant_candidates: list[Matchup] = []
+        non_compliant_candidates: list[Matchup] = []
         logger.info("Removing matches with repeated partnerships.")
         logger.info(f"Starting with {self.len_candidates:,} matches.")
-        for possible_matchup in tqdm.tqdm(self.candidates, mininterval=1):
-            if len(ineligible_partnerships & possible_matchup.partners) == 0:
-                new_possibles.append(possible_matchup)
-        self.candidates = new_possibles
+        for candidate in tqdm.tqdm(self.candidates, mininterval=1):
+            if len(non_compliant_partnerships & candidate.partnerships) == 0:
+                compliant_candidates.append(candidate)
+            else:
+                non_compliant_candidates.append(candidate)
+        self.candidates = compliant_candidates
         logger.info(f"Ending with {self.len_candidates:,} matches.")
+        return non_compliant_partnerships, non_compliant_candidates
 
     def __str__(self) -> str:
         """String representation."""
         return "\n".join(
             [f"{num + 1:<4}: {str(mch)}" for num, mch in enumerate(self.sched)]
         )
+    
+    @staticmethod
+    def stringify_matchup_list(matchups: list[Matchup]) -> list[str]:
+        """Return a list of matchups as strings."""
+        return [f"{{{str(matchup)}}}" for matchup in matchups]
