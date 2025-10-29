@@ -1,1 +1,3 @@
-from frc_schedule_explorer.core import Matchup, CandidateGenerator, Schedule
+from frc_schedule_explorer.core import (
+    Matchup, CandidateGenerator, OutputManager, Schedule
+)

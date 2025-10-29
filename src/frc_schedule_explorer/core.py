@@ -1,88 +1,104 @@
 """Analyze FRC match scheduling possibilities."""
 
 import copy
+import csv
 import datetime
 import itertools
+import logging
 import math
+import pathlib
+import pickle
 import random
-from typing import Optional, Sequence
+from typing import Optional, Self, Sequence
 
-from loguru import logger
 import tqdm
 
 
+logger = logging.getLogger("frc_schedule_explorer")
 
-
-# def configure_logger(fname: Optional[str] = None) -> None:
-#     """Setup the logger to log to both a file and the screen."""
-#     logger.setLevel(logging.INFO)
-#     if fname is None:
-#         fname = f"frc-sched-{datetime.datetime.now().strftime("%Y%m%d_%H%M")}.log"
-#     file_handler = logging.FileHandler(filename=fname)
-#     # logger.addHandler(file_handler)
-#     stream_handler = logging.StreamHandler()
-#     logger.addHandler(stream_handler)
-
-
-# configure_logger()
-
-
-# Allow sequences so we don't have to type 'frozenset' every time we create a Matchup.
-SideType = Sequence[int] | frozenset[int]
+SideType = Sequence[int] | frozenset[int] | set[int]
 
 
 class Matchup:
     """An FRC match with two sides of three robots each.
     
-    A side is a set of three teams. Sides are implemented with as Python
+    A side is a set of three teams. Sides are implemented as Python
     frozensets and they don't have alliance or station assignments. For example,
     the two alliances {R1: 1, R2: 2, R3: 3} and {B1: 3, B2: 1, B3: 2} map to the
     same side: {1, 2, 3}
+
+    The two sides are represented internally as side_a and side_b, even though
+    the order of sides is undefined. This makes it easier to generate duels and
+    partnerships. We use the matchup attribute to compare Matchup objects for
+    equality (see __eq__ method), because the matchup attribute disregards
+    side order.
     """
 
-    side_a: frozenset[int]
+    _side_a: frozenset[int]
     """A set of three teams."""
-    side_b: frozenset[int]
+    _side_b: frozenset[int]
     """A set of three teams."""
 
-    def __init__(self, side_a: SideType, side_b: SideType):
-        if len(side_a) != 3 or len(side_b) != 3:
-            raise ValueError("Must be 3 teams on each side!")
-        self.side_a = frozenset(side_a)
-        self.side_b = frozenset(side_b)
+    def __init__(self, side_a: SideType, side_b: SideType, check_input: bool = True):
+        """Create a matchup from two sides of 3 teams each.
+        
+        Args:
+            side_a, side_b: A sequence or set of three integers, where each
+                integer represents a team.
+            check_input: If True (default), raise an exception if input is
+                invalid. Leave set to True if manually creating matchups.
+                CandidateGenerator sets check_input to False because its
+                algorithm guarantees valid input.
+        
+        Raises:
+            ValueError if side inputs don't each have 3 teams or if the same
+            team appears on both sides AND check_input is True.
+        """
+
+        if check_input:
+            if len(side_a) != 3 or len(side_b) != 3:
+                raise ValueError("Must be 3 teams on each side!")
+            if len(set(side_a) & set(side_b)) != 0:
+                raise ValueError("The same team cannot be on both sides!")
+        self._side_a = frozenset(side_a)
+        self._side_b = frozenset(side_b)
 
     @property
     def matchup(self) -> frozenset[frozenset[int]]:
         """A set of two sides, where each side is a set of 3 teams."""
-        return frozenset([self.side_a, self.side_b])
+        return frozenset([self._side_a, self._side_b])
 
     @property
     def teams(self) -> frozenset[int]:
         """All six teams assigned to a match."""
-        return frozenset(self.side_a | self.side_b)
+        return frozenset(self._side_a | self._side_b)
 
     @property
     def partnerships(self) -> frozenset[frozenset[int]]:
         """Pairs of teams assigned to the same side."""
         return frozenset(
-            frozenset(frozenset(p1) for p1 in itertools.combinations(self.side_a, 2))
-            | frozenset(frozenset(p2) for p2 in itertools.combinations(self.side_b, 2))
+            frozenset(frozenset(p1) for p1 in itertools.combinations(self._side_a, 2))
+            | frozenset(frozenset(p2) for p2 in itertools.combinations(self._side_b, 2))
         )
 
     @property
     def duels(self) -> frozenset[frozenset[int]]:
         """Pairs of teams on opposite sides."""
         return frozenset(
-            frozenset(d) for d in itertools.product(self.side_a, self.side_b)
+            frozenset(d) for d in itertools.product(self._side_a, self._side_b)
         )
 
     def no_duplicate_teams(self) -> bool:
         """False if same team on both sides."""
-        return len(self.side_a & self.side_b) == 0
+        return len(self.teams) == 6
 
     def __str__(self) -> str:
         """String representation."""
-        return f"{set(self.side_a)}, {set(self.side_b)}"
+        return f"{set(self._side_a)}, {set(self._side_b)}"
+    
+    def __eq__(self, matchup: Self) -> str:
+        """Determine if this Matchup is identical to another Matchup."""
+        return self.matchup == matchup
 
 
 class CandidateGenerator:
@@ -101,6 +117,12 @@ class CandidateGenerator:
     """All possible sides."""
     _candidates: list[Matchup]
     """All possible matchups."""
+    _disable_progress_bar: bool
+    """Don't show progress bars if True."""
+
+    def __init__(self):
+        """Set verbosity (amount of data output to screen) on initialization."""
+        self._disable_progress_bar = logger.level > logging.DEBUG
 
     @property
     def num_teams(self) -> int:
@@ -123,17 +145,19 @@ class CandidateGenerator:
     def generate_matchups(self, num_teams: int) -> None:
         """Generate the matchups list, containing all possible pairs of sides."""
         self._generate_sides(num_teams)
-        logger.info("Generating all possible matchups. Teams: %s", self.num_teams)
+        logger.debug("Generating all possible matchups. Teams: %s", self.num_teams)
         self._candidates = [
-            Matchup(pair[0], pair[1])
+            Matchup(pair[0], pair[1], check_input=False)
             for pair in tqdm.tqdm(
-                itertools.combinations(self.sides, 2), mininterval=1.0
+                itertools.combinations(self.sides, 2),
+                mininterval=2.0,
+                disable=self._disable_progress_bar
             )
         ]
-        logger.info("Matchups Generated: %s", len(self))
-        logger.info("Removing matchups with same team on both sides.")
+        logger.debug("Matchups Generated: %s", len(self))
+        logger.debug("Removing matchups with same team on both sides.")
         self._candidates = list(filter(lambda m: m.no_duplicate_teams(), self._candidates))
-        logger.info("Matchups Remaining: %s", len(self))
+        logger.info("Compliant Matchups Generated: %s", len(self))
 
     def _generate_sides(self, num_teams: int) -> None:
         """Generate all possible sides."""
@@ -208,6 +232,8 @@ class Schedule:
     Key: pair of teams as a two-length frozenset.
     Value: two-element list with number of duels (1st) and partnerships (2nd).
     """
+    _output: "OutputManager"
+    """An object that manages screen and filesystem outputs."""
 
     def __init__(
         self,
@@ -216,6 +242,7 @@ class Schedule:
         min_turnaround: int = 1,
         max_duels: int = 1,
         max_partnerships: int = 1,
+        output: Optional["OutputManager"] = None
     ) -> None:
         """Initialize all possible matches."""
         self._num_teams = len(all_matchups.teams)
@@ -230,6 +257,7 @@ class Schedule:
             frozenset(pair): [0, 0]
             for pair in itertools.combinations(all_matchups.teams, 2)
         }
+        self.output_manager = OutputManager() if output is None else output
 
     @property
     def num_teams(self) -> int:
@@ -407,3 +435,70 @@ class Schedule:
     def stringify_matchup_list(matchups: list[Matchup]) -> list[str]:
         """Return a list of matchups as strings."""
         return [f"{{{str(matchup)}}}" for matchup in matchups]
+
+
+class OutputManager:
+    """Manage screen and filesystem output."""
+
+    verbose: bool
+    """Show progress bars and provide copious natural language updates."""
+    tsvfile: pathlib.Path
+    """Filesystem path to a tab-separated file with analysis results."""
+    seedfile: pathlib.Path
+    """Path to pickle file with random seed data used for shuffling candidates."""
+    logfile: pathlib.Path
+    """Filesystem path to additional log data generated in verbose mode."""
+
+    def __init__(
+        self,
+        verbose: bool = False,
+        output_path: Optional[pathlib.Path] = None
+    ) -> None:
+        """Set the verbosity and location of output files.
+        
+        Args:
+            verbose: Display progress bars and additional natural-language
+                updates if True (default).
+            output_path:
+                * If None: Output files are saved to the current working
+                  working directory that start with "frc-schedx-" and contain
+                  the current date and time.
+                * If a path to a folder: Output files are saved to the specified
+                  folder with the same filenames that are used if set to None.
+                * If absolute path to a file: Output files are saved to the
+                  specified location using the specified filename. Note that
+                  the file extension is ignored. Files will be overwritten if
+                  they already exist.
+                * If relative path to a file: Same as if absolute path is used,
+                  but location is relative to current working directory.
+        """
+        print("\n\nFRC Schedule Explorer...")
+        self._set_output_file_paths(output_path)
+        self._configure_logging(verbose)
+        self._save_seed()
+
+    def _set_output_file_paths(self, output_path: Optional[pathlib.Path]) -> None:
+        """Set output file paths."""
+        if output_path is None or output_path.is_dir():
+            filename = f"frc-schedx-{datetime.datetime.now().strftime("%Y%m%d_%H%M")}"
+        else:
+            filename = output_path.name        # Has filename suffix, if any
+            output_path = output_path.parent   # Convert output_path to a folder path
+        base_path = pathlib.Path.cwd() if output_path is None else output_path
+        self.seedpath = (base_path / filename).with_suffix(".seed")
+        self.tsvfile = self.seedpath.with_suffix(".tsv")
+        self.logfile = self.seedpath.with_suffix(".log")
+
+    def _configure_logging(self, verbose: bool) -> None:
+        """Set log handlers and level."""
+        self.verbose = verbose
+        log_level = logging.DEBUG if verbose else logging.INFO
+        logger.setLevel(log_level)
+        logger.addHandler(logging.FileHandler(self.logfile))
+        logger.addHandler(logging.StreamHandler())
+
+    def _save_seed(self) -> None:
+        """Save the random generator seed to a file."""
+        with open(self.seedpath, "wb") as seedfile:
+            pickle.dump(random.getstate(), seedfile, protocol=pickle.HIGHEST_PROTOCOL)
+

@@ -31,12 +31,26 @@ def generator24() -> fsched.CandidateGenerator:
     generator.generate_matchups(24)
     return generator
 
+
 @pytest.fixture(scope="session")
 def generator18() -> fsched.CandidateGenerator:
     """A matchup generator with 18 teams."""
     generator = fsched.CandidateGenerator()
     generator.generate_matchups(18)
     return generator
+
+
+@pytest.fixture
+def verbose_output(output_path):
+    """Produce verbose output."""
+    return fsched.OutputManager(verbose=True, output_path=output_path)
+
+
+@pytest.fixture
+def standard_output(output_path):
+    """Produce verbose output."""
+    return fsched.OutputManager(verbose=False, output_path=output_path)
+
 
 
 class TestMatchup:
@@ -64,7 +78,7 @@ class TestMatchup:
 class TestGenerator:
     """Generate matchup candidates."""
 
-    def test_generate_candidates(self) -> None:
+    def test_generate_candidates(self, verbose_output: fsched.OutputManager) -> None:
         """Generate matchup candidates."""
         # Arrange
         generator = fsched.CandidateGenerator()
@@ -161,19 +175,10 @@ class TestSchedule:
             assert len(nc_partnerships & matchup.partnerships) > 0
 
 
-
-
-
-
-def test_generator() -> None:
+def test_generator(generator18) -> None:
     """Calculate all possible matchups."""
-    # Arrange
-    mgen = fsched.CandidateGenerator()
-    num_teams = 18
-    # Act
-    mgen.generate_matchups(num_teams)
     # Assert
-    assert mgen.num_teams == num_teams
-    assert mgen.num_sides == mgen.calculate_quantity_sides(num_teams)
-    assert len(mgen) < mgen.calculate_quantity_matchups(num_teams)
+    assert generator18.num_teams == 18
+    assert generator18.num_sides == generator18.calculate_quantity_sides(18)
+    assert len(generator18) == generator18.calculate_quantity_candidates(18)
 
