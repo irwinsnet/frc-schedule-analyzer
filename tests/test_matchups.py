@@ -4,6 +4,7 @@ import shutil
 
 import pytest
 import rich
+import sys
 
 import frc_schedule_explorer as fsched
 
@@ -74,6 +75,18 @@ class TestMatchup:
         })
         assert matchup.duels == expected_duels
 
+    def test_object_sizes(self)->None:
+        """Calculate the amount of memory taken up by a Matchup object."""
+        int_size = sys.getsizeof(75)
+        print("Integer 75:", int_size)
+        matchup_base_size = fsched.Matchup((1, 2, 3), (4, 5, 6))
+        print("Matchup:", sys.getsizeof(matchup_base_size))
+        fz_size = sys.getsizeof(frozenset())
+        side_size = sys.getsizeof(frozenset([34, 35, 36]))
+        print("Frozen Set Size:", fz_size)
+        print("Side Size:", side_size)
+
+
 
 class TestGenerator:
     """Generate matchup candidates."""
@@ -104,15 +117,16 @@ class TestGenerator:
         for copied_matchup, matchup in zip(candidates, generator._candidates):
             assert isinstance(matchup, fsched.Matchup)
             assert id(copied_matchup) == id(matchup)  # We did NOT make a deep copy!
-    
+
 
 class TestSchedule:
     """Test the Schedule class."""
 
-    def test_add_match(self, generator24) -> None:
+    def test_add_match(self, generator18, output_path) -> None:
         """Add a match to the schedule."""
         # Arrange
-        sched = fsched.Schedule(generator24)
+        output_mgr = fsched.OutputManager(output_path=output_path)
+        sched = fsched.Schedule(generator18, output=output_mgr)
         sched.shuffle_candidates()
         # Act
         sched.add_match()
@@ -137,12 +151,13 @@ class TestSchedule:
             else:
                 assert partnerships == 0
     
-    def test_remove_max_duel_candidates(self, generator18) -> None:
+    def test_remove_max_duel_candidates(self, generator18, output_path) -> None:
         """Remove candidates that would exceed maximum number of duels."""
         # Arrange
-        sched = fsched.Schedule(generator18)
+        output_mgr = fsched.OutputManager(output_path=output_path)
+        sched = fsched.Schedule(generator18, output=output_mgr)
         sched.shuffle_candidates()
-        sched.add_match(remove_noncompliant_candidates=False)
+        sched.add_match(preemptively_remove_candidates=True)
         # Act
         nc_duels, nc_candidates = sched.remove_candidates_exceed_max_duels()
         # Assert
@@ -155,12 +170,13 @@ class TestSchedule:
         for matchup in nc_candidates[:10]:
             assert len(nc_duels & matchup.duels) > 0
 
-    def test_remove_max_partnership_candidates(self, generator18) -> None:
+    def test_remove_max_partnership_candidates(self, generator18, output_path) -> None:
         """Remove candidates that would exceed maximum number of partnerships."""
         # Arrange
-        sched = fsched.Schedule(generator18)
+        output_mgr = fsched.OutputManager(output_path=output_path)
+        sched = fsched.Schedule(generator18, output=output_mgr)
         sched.shuffle_candidates()
-        sched.add_match(remove_noncompliant_candidates=False)
+        sched.add_match(preemptively_remove_candidates=True)
         # Act
         results = sched.remove_candidates_exceed_max_partnerships()
         nc_partnerships, nc_candidates = results
@@ -173,6 +189,11 @@ class TestSchedule:
         # Removed matchups contain at least one non-compliant partnerships.
         for matchup in nc_candidates[:10]:
             assert len(nc_partnerships & matchup.partnerships) > 0
+
+    def test_quickly_add_match(self, output_path) -> None:
+        """Add a matchup without preemptive removal."""
+        # Act
+        fsched.Schedule.analyze(24)
 
 
 def test_generator(generator18) -> None:

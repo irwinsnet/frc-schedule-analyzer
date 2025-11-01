@@ -9,7 +9,8 @@ import math
 import pathlib
 import pickle
 import random
-from typing import Optional, Self, Sequence
+import sys
+from typing import Any, Optional, Sequence
 
 import tqdm
 
@@ -96,9 +97,11 @@ class Matchup:
         """String representation."""
         return f"{set(self._side_a)}, {set(self._side_b)}"
     
-    def __eq__(self, matchup: Self) -> str:
+    def __eq__(self, other) -> bool:
         """Determine if this Matchup is identical to another Matchup."""
-        return self.matchup == matchup
+        if isinstance(other, Matchup):
+            return self.matchup == other.matchup
+        return NotImplemented
 
 
 class CandidateGenerator:
@@ -213,17 +216,18 @@ class CandidateGenerator:
 class Schedule:
     """A match schedule for an FRC competition."""
 
-
-    candidates: list[Matchup]
-    """All possible compliant matchups for unscheduled matches."""
     sched: list[Matchup]
     """Match schedule."""
+    candidates: list[Matchup]
+    """All possible compliant matchups for unscheduled matches."""
     min_turnaround: int
     """Minimum difference between subsequent matches for a single team."""
     max_duels: int
     """Maximum number of times a pair of teams can oppose each other."""
     max_partnerships: int
     """Maximum number of times two teams can be on the same side."""
+    matches_per_team: int
+    """Number of qualification matches that each team will play in."""
     match_counts: dict[int, int]
     """Number of scheduled matches (value) for each team (key)."""
     pair_counts: dict[frozenset[int], list[int]]
@@ -232,7 +236,17 @@ class Schedule:
     Key: pair of teams as a two-length frozenset.
     Value: two-element list with number of duels (1st) and partnerships (2nd).
     """
-    _output: "OutputManager"
+    teams_with_max_matches: set[int]
+    """Teams that have had all their matches scheduled."""
+    teams_with_short_turnaround: set[int]
+    """Teams in a matchup within the previous `min_turnaround` matches."""
+    duels_maxed_out: set[frozenset[int]]
+    """Pairs of teams that have reached the maximum number of duels."""
+    partnerships_maxed_out: set[frozenset[int]]
+    """Pairs of teams that have reached the maximum number of partnerships."""
+    seed_path: Optional[pathlib.Path]
+    """Path to file with random state (see random package in standard library)."""
+    output: "OutputManager"
     """An object that manages screen and filesystem outputs."""
 
     def __init__(
@@ -242,12 +256,13 @@ class Schedule:
         min_turnaround: int = 1,
         max_duels: int = 1,
         max_partnerships: int = 1,
-        output: Optional["OutputManager"] = None
+        output: Optional["OutputManager"] = None,
+        seed_path: Optional[pathlib.Path] = None
     ) -> None:
         """Initialize all possible matches."""
         self._num_teams = len(all_matchups.teams)
         self.candidates = all_matchups.copy_all_matchups()
-        self._matches_per_team = matches_per_team
+        self.matches_per_team = matches_per_team
         self.min_turnaround = min_turnaround
         self.max_duels = max_duels
         self.max_partnerships = max_partnerships
@@ -258,23 +273,32 @@ class Schedule:
             for pair in itertools.combinations(all_matchups.teams, 2)
         }
         self.output_manager = OutputManager() if output is None else output
+        self.seed_path = seed_path
+        self.teams_with_max_matches = set()
+        self.duels_maxed_out = set()
+        self.partnerships_maxed_out = set()
+        self.min_turnaround_teams = set()
+        self.output_manager.write_to_csv(
+            -1, self._num_teams, self.min_turnaround, self.max_duels,
+            self.max_partnerships, self.matches_per_team)
+        self.output_manager.write_to_csv(
+            0, "", self.len_candidates
+        )
 
     @property
     def num_teams(self) -> int:
         """Number of teams at the competition."""
         return self._num_teams
-    
-    @property
-    def matches_per_team(self) -> int:
-        """Number of matches for each team during qualifications."""
-        return self._matches_per_team
-
 
     def shuffle_candidates(self) -> None:
         """Randomly shuffle possible matches."""
-        logger.info("Randomly shuffling matches...")
+        if isinstance(self.seed_path, pathlib.Path) and self.seed_path.is_file():
+            with open(self.seed_path, "rb") as seedfile:
+                random_state: tuple[Any, ...] = pickle.load(seedfile)
+                random.setstate(random_state)
+        logger.debug("Randomly shuffling matches...")
         random.shuffle(self.candidates)
-        logger.info("Done shuffling.")
+        logger.info("Shuffled matches.")
 
     def __len__(self) -> int:
         """Number of matches on schedule."""
@@ -289,17 +313,26 @@ class Schedule:
         """Number of matches that are still possible."""
         return len(self.candidates)
 
-    def add_match(self, remove_noncompliant_candidates: bool = True) -> bool:
+    def add_match(self, preemptively_remove_candidates: bool = False) -> bool:
         """Add a match to the schedule.
 
+        The `preemptively_remove_candidates` argument should normally be False.
+        Setting it to True causes the entire candidate list to be scanned for
+        noncompliant matchups after adding a matchup to the schedule. The
+        benefit of this behavior is that we can see exactly how many matches
+        have become noncompliant due to violating duel, partnership, or match
+        count policies. However, it slows down computations by a huge factor.
+        Set this argument to False when analyzing schedules with a large number
+        of teams or when running several replications on a schedule.
+
         Args:
-            remove_noncompliant_candidates: Remove candidates that became
-            non-compliant after adding a new match. Defaults to True, but can
-            be set to False for testing. 
+            preemptively_remove_candidates: Scan the entire list of candidates
+                after adding a matchup and remove all matchups that have become
+                non-compliant.
         
         Return True if a compliant candidate was found. Otherwise return False.
         """
-        candidate = self._get_candidate_with_adequate_turnaround()
+        candidate, num_discarded_candidates = self._get_compliant_candidate()
         if candidate is None:
             logger.info("There are no remaining compliant candidates.")
             logger.info("Candidates remaining: %s", self.len_candidates)
@@ -307,71 +340,126 @@ class Schedule:
             logger.info("Match Counts: %s", self.match_counts)
             return False
         self.sched.append(candidate)
-        self._increment_match_and_pair_counts(candidate)
-        if remove_noncompliant_candidates:
-            self.remove_noncompliant_candidates()
+        self._update_counts(candidate)
+        max_matches: list[Any] = []
+        max_duels: list[Any] = []
+        max_partnerships: list[Any] = []
+        if not preemptively_remove_candidates:
+            self.output_manager.write_to_csv(
+                len(self),
+                str(candidate),
+                self.len_candidates,
+                -num_discarded_candidates,
+                "",
+                ""
+            )
+            return True
+        _, max_matches = self.remove_candidates_exceed_max_team_matches()
+        _, max_duels = self.remove_candidates_exceed_max_duels()
+        _, max_partnerships = self.remove_candidates_exceed_max_partnerships()
         logger.info("Added match: %s", candidate.matchup)
+        self.output_manager.write_to_csv(
+            len(self),
+            str(candidate),
+            self.len_candidates,
+            -len(max_duels),
+            -len(max_partnerships),
+            -len(max_matches)
+        )
         return True
-    
-    def remove_noncompliant_candidates(self) -> None:
-        """Remove candidates that don't comply with the match scheduling policy."""
-        self.remove_candidates_exceed_max_team_matches()
-        self.remove_candidates_exceed_max_duels()
-        self.remove_candidates_exceed_max_partnerships()
-    
-    def _increment_match_and_pair_counts(self, matchup: Matchup) -> None:
-        """Track how many matches every team appears in."""
+        
+    def _update_counts(self, matchup: Matchup) -> None:
+        """Update team match, duel, and partnership counts.
+        
+        Also update sets of teams, duels, and partnerships that  no longer
+        comply with scheduling policy.
+        """
         for team in matchup.teams:
             self.match_counts[team] += 1
+            if self.match_counts[team] == self.matches_per_team:
+                self.teams_with_max_matches.add(team)
         for duel in matchup.duels:
             self.pair_counts[duel][0] += 1
+            if self.pair_counts[duel][0] == self.max_duels:
+                self.duels_maxed_out.add(duel)
         for partnership in matchup.partnerships:
             self.pair_counts[partnership][1] += 1
+            if self.pair_counts[partnership][1] == self.max_partnerships:
+                self.partnerships_maxed_out.add(partnership)
+        self.min_turnaround_teams = set()
+        for matchup in self.sched[-self.min_turnaround :]:
+            self.min_turnaround_teams = self.min_turnaround_teams | matchup.teams
 
-    def remove_candidates_exceed_max_team_matches(self) -> None:
-        """Remove candidates for teams scheduled for max number of matches."""
-        maxed_out_teams = frozenset(
-            team for team, count in self.match_counts.items()
-            if count >= self._matches_per_team
-        )
-        if len(maxed_out_teams) > 0:
-            new_candidates: list[Matchup] = []
-            for candidate in tqdm.tqdm(self.candidates, mininterval=1):
-                if len(maxed_out_teams & candidate.teams) == 0:
-                    new_candidates.append(candidate)
-            self.candidates = new_candidates
-
-    def _get_candidate_with_adequate_turnaround(self) -> Optional[Matchup]:
-        """Get a candidate that adheres to turnaround and match-count rules.
+    def _get_compliant_candidate(self) -> tuple[Optional[Matchup], int]:
+        """Get a candidate that adheres scheduling policy.
 
         Return None if there are no remaining compliant matches.
         """
-        # Identify teams that played in a recent match
-        min_turnaround_teams: set[int] = set()
-        for matchup in self.sched[-self.min_turnaround :]:
-            min_turnaround_teams = min_turnaround_teams | matchup.teams
-        candidate_index = len(self.candidates) - 1
-        try:
-            candidate = self.candidates[candidate_index]
-            # Scan candidates for matchup with no teams that recently played.
-            while len(candidate.teams & min_turnaround_teams) > 0:
-                candidate_index -= 1
-                candidate = self.candidates[candidate_index]
-        except IndexError:
-            # There are no remaining matchup candidates that are compliant.
-            return None
-        return self.candidates.pop(candidate_index)
+        turnaround_violators: list[Matchup] = []
+        num_discarded_candidates = 0
+        candidate = None
+        while True:
+            try:
+                candidate = self.candidates.pop()
+            except IndexError:
+                logger.info("No compliant candidates remain.")
+                break
+            if self._violates_policy(candidate):
+                num_discarded_candidates += 1
+                continue
+            if self._violates_turnaround(candidate):
+                turnaround_violators.append(candidate)
+                continue
+            break
+        logger.debug("Discarded %s noncompliant candidates.", num_discarded_candidates)
+        logger.debug("Passed over %s turnaround violators.", len(turnaround_violators))
+        self.candidates.extend(turnaround_violators)
+        return candidate, num_discarded_candidates
 
-    def _is_team_maxed_out(self, matchup: Matchup) -> bool:
+    def _violates_turnaround(self, candidate: Matchup) -> bool:
+        """Match violates turnaround rule."""
+        return len(self.min_turnaround_teams & candidate.teams) > 0
+
+    def _violates_policy(self, candidate: Matchup) -> bool:
+        """Match violates scheduling policy (except for turnaround rule)."""
+        return any([
+            self._exceeds_max_matches(candidate),
+            self._exceeds_max_duels(candidate),
+            self._exceeds_max_partnerships(candidate)
+        ])
+
+    def _exceeds_max_matches(self, candidate: Matchup) -> bool:
         """Return True if one or more teams at max number of matches."""
-        return (
-            max(self.match_counts[team] for team in matchup.teams)
-            >= self._matches_per_team
-        )
+        return len(candidate.teams & self.teams_with_max_matches) > 0
+    
+    def _exceeds_max_duels(self, candidate: Matchup) -> bool:
+        """Check if scheduling match would exceed max duel policy."""
+        return len(self.duels_maxed_out & candidate.duels) > 0
+    
+    def _exceeds_max_partnerships(self, candidate: Matchup) -> bool:
+        """Check if scheduling match would exceed max partnership policy."""
+        return len(self.partnerships_maxed_out & candidate.partnerships) > 0
+
+    def remove_candidates_exceed_max_team_matches(
+        self
+    ) -> tuple[set[int], list[Matchup]]:
+        """Remove candidates for teams scheduled for max number of matches."""
+        if len(self.teams_with_max_matches) == 0:
+            logger.debug("No teams exceed max match count.")
+            return set(), list()
+        compliant_candidates: list[Matchup] = []
+        noncompliant_candidates: list[Matchup] = []
+        for candidate in tqdm.tqdm(self.candidates, mininterval=1):
+            if self._exceeds_max_matches(candidate):
+                noncompliant_candidates.append(candidate)
+            else:
+                compliant_candidates.append(candidate)
+        self.candidates = compliant_candidates
+        return self.teams_with_max_matches, noncompliant_candidates
 
     def remove_candidates_exceed_max_duels(
         self
-    ) -> tuple[frozenset[frozenset[int]], list[Matchup]]:
+    ) -> tuple[set[frozenset[int]], list[Matchup]]:
         """Remove candidates with duels that exceed the max duels limit.
         
         Returns:
@@ -381,49 +469,41 @@ class Schedule:
         2. A list of non-compliant candidates that were removed from the
            eligible candidates list.
         """
-        non_compliant_duels = frozenset(
-            pair for pair, counts in self.pair_counts.items()
-            if counts[0] >= self.max_duels
-        )
-        if len(non_compliant_duels) == 0:
-            logger.info("No duels exceed max count.")
-            return None, None
+        if len(self.duels_maxed_out) == 0:
+            logger.debug("No duels exceed max count.")
+            return set(), list()
         compliant_candidates: list[Matchup] = []
         non_compliant_candidates: list[Matchup] = []
-        logger.info("Removing matches with repeated duels.")
-        logger.info(f"Starting with {self.len_candidates:,} matches.")
+        logger.debug("Removing matches with repeated duels.")
+        logger.debug(f"Starting with {self.len_candidates:,} matches.")
         for candidate in tqdm.tqdm(self.candidates, mininterval=1):
-            if len(non_compliant_duels & candidate.duels) == 0:
-                compliant_candidates.append(candidate)
-            else:
+            if self._exceeds_max_duels(candidate):
                 non_compliant_candidates.append(candidate)
+            else:
+                compliant_candidates.append(candidate)
         self.candidates = compliant_candidates
-        logger.info(f"Ending with {self.len_candidates:,} matches.")
-        return non_compliant_duels, non_compliant_candidates
+        logger.debug(f"Ending with {self.len_candidates:,} matches.")
+        return self.duels_maxed_out, non_compliant_candidates
 
     def remove_candidates_exceed_max_partnerships(
         self
-    ) -> tuple[frozenset[frozenset[int]], list[Matchup]]:
+    ) -> tuple[set[frozenset[int]], list[Matchup]]:
         """Remove possible matches that exceed the max number of partnerships."""
-        non_compliant_partnerships = frozenset(
-            pair for pair, counts in self.pair_counts.items()
-            if counts[1] >= self.max_duels
-        )
-        if len(non_compliant_partnerships) == 0:
-            logger.info("No partnerships exceed max count.")
-            return
+        if len(self.partnerships_maxed_out) == 0:
+            logger.debug("No partnerships exceed max count.")
+            return set(), list()
         compliant_candidates: list[Matchup] = []
         non_compliant_candidates: list[Matchup] = []
-        logger.info("Removing matches with repeated partnerships.")
-        logger.info(f"Starting with {self.len_candidates:,} matches.")
+        logger.debug("Removing matches with repeated partnerships.")
+        logger.debug(f"Starting with {self.len_candidates:,} matches.")
         for candidate in tqdm.tqdm(self.candidates, mininterval=1):
-            if len(non_compliant_partnerships & candidate.partnerships) == 0:
-                compliant_candidates.append(candidate)
-            else:
+            if self._exceeds_max_partnerships(candidate):
                 non_compliant_candidates.append(candidate)
+            else:
+                compliant_candidates.append(candidate)
         self.candidates = compliant_candidates
-        logger.info(f"Ending with {self.len_candidates:,} matches.")
-        return non_compliant_partnerships, non_compliant_candidates
+        logger.debug(f"Ending with {self.len_candidates:,} matches.")
+        return self.partnerships_maxed_out, non_compliant_candidates
 
     def __str__(self) -> str:
         """String representation."""
@@ -436,13 +516,51 @@ class Schedule:
         """Return a list of matchups as strings."""
         return [f"{{{str(matchup)}}}" for matchup in matchups]
 
+    @staticmethod
+    def analyze(
+        num_teams: int,
+        output_path: Optional[pathlib.Path] = None,
+        verbose: bool=False,
+        matches_per_team: int = 12,
+        min_turnaround: int = 1,
+        max_duels: int = 1,
+        max_partnerships: int = 1,
+        preemptive: bool = False,
+        num_matches: Optional[int] = None,
+        reps: int = 1
+    ) -> None:
+        """Run the schedule analyzer."""
+        out = OutputManager(verbose, output_path)
+        matchup_generator = CandidateGenerator()
+        matchup_generator.generate_matchups(num_teams)
+        sched = Schedule(
+            matchup_generator,
+            matches_per_team=matches_per_team,
+            min_turnaround=min_turnaround,
+            max_duels=max_duels,
+            max_partnerships=max_partnerships,
+            output=out
+        )
+        if num_matches is None:
+            num_matches = math.ceil(num_teams * matches_per_team / 6)
+        current_time = datetime.datetime.now()
+        logger.info(current_time.isoformat())
+        sched.shuffle_candidates()
+        for match_num in range(1, num_matches + 1):
+            if not sched.add_match(preemptive):
+                break
+            logger.debug(f"{match_num:<5}:  {sched.sched[-1]}")
+            logger.debug(f"\tCandidates Remaining: {sched.len_candidates}")
+            print()
+
+
 
 class OutputManager:
     """Manage screen and filesystem output."""
 
     verbose: bool
     """Show progress bars and provide copious natural language updates."""
-    tsvfile: pathlib.Path
+    csvfile: pathlib.Path
     """Filesystem path to a tab-separated file with analysis results."""
     seedfile: pathlib.Path
     """Path to pickle file with random seed data used for shuffling candidates."""
@@ -476,6 +594,7 @@ class OutputManager:
         self._set_output_file_paths(output_path)
         self._configure_logging(verbose)
         self._save_seed()
+        self._initialize_csv()
 
     def _set_output_file_paths(self, output_path: Optional[pathlib.Path]) -> None:
         """Set output file paths."""
@@ -486,7 +605,7 @@ class OutputManager:
             output_path = output_path.parent   # Convert output_path to a folder path
         base_path = pathlib.Path.cwd() if output_path is None else output_path
         self.seedpath = (base_path / filename).with_suffix(".seed")
-        self.tsvfile = self.seedpath.with_suffix(".tsv")
+        self.csvfile = self.seedpath.with_suffix(".csv")
         self.logfile = self.seedpath.with_suffix(".log")
 
     def _configure_logging(self, verbose: bool) -> None:
@@ -495,10 +614,36 @@ class OutputManager:
         log_level = logging.DEBUG if verbose else logging.INFO
         logger.setLevel(log_level)
         logger.addHandler(logging.FileHandler(self.logfile))
-        logger.addHandler(logging.StreamHandler())
+        logger.addHandler(logging.StreamHandler(stream=sys.stdout))
 
     def _save_seed(self) -> None:
         """Save the random generator seed to a file."""
         with open(self.seedpath, "wb") as seedfile:
             pickle.dump(random.getstate(), seedfile, protocol=pickle.HIGHEST_PROTOCOL)
+
+    def _initialize_csv(self) -> None:
+        """Create a CSV file and write the header."""
+        csv_fields = [
+            "match_number", "matchup", "candidates", "duels", "partnerships", "counts"]
+        with open(self.csvfile, "w", newline="") as csvfile:
+            writer = csv.writer(csvfile)
+            writer.writerow(csv_fields)
+
+    def write_to_csv(
+        self,
+        match_number: int,
+        matchup: int | str = "",
+        compliant_candidates: int | str = "",
+        removed_for_duels: int | str = "",
+        removed_for_partnerships: int | str = "",
+        removed_for_match_counts: int | str = ""
+    ) -> None:
+        """Write a record to a CSV file."""
+        with open(self.csvfile, "a", newline="") as csvfile:
+            writer = csv.writer(csvfile)
+            writer.writerow([
+                match_number, matchup, compliant_candidates,
+                removed_for_duels, removed_for_partnerships, removed_for_match_counts
+            ])
+                
 
