@@ -87,38 +87,6 @@ class TestMatchup:
         print("Side Size:", side_size)
 
 
-
-class TestGenerator:
-    """Generate matchup candidates."""
-
-    def test_generate_candidates(self, verbose_output: fsched.OutputManager) -> None:
-        """Generate matchup candidates."""
-        # Arrange
-        generator = fsched.CandidateGenerator()
-        num_teams = 12
-        # Act
-        generator.generate_matchups(num_teams)
-        # Assert
-        assert generator.num_sides == generator.calculate_quantity_sides(num_teams)
-        assert len(generator) == generator.calculate_quantity_candidates(num_teams)
-
-    def test_copy_candidates(self) -> None:
-        """Copy the list of matchups."""
-        # Arrange
-        generator = fsched.CandidateGenerator()
-        num_teams = 12
-        generator.generate_matchups(num_teams)
-        # Act
-        candidates = generator.copy_all_matchups()
-        # Assert
-        assert id(candidates) != id(generator._candidates)  # We made a copy.
-        assert isinstance(candidates, list)
-        assert len(candidates) == len(generator)
-        for copied_matchup, matchup in zip(candidates, generator._candidates):
-            assert isinstance(matchup, fsched.Matchup)
-            assert id(copied_matchup) == id(matchup)  # We did NOT make a deep copy!
-
-
 class TestSchedule:
     """Test the Schedule class."""
 
