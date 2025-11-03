@@ -26,17 +26,17 @@ def output_path() -> pathlib.Path:
 
 
 @pytest.fixture(scope="session")
-def generator24() -> fsched.CandidateGenerator:
+def generator24() -> fsched.CandidateArray:
     """A matchup generator with 24 teams."""
-    generator = fsched.CandidateGenerator()
+    generator = fsched.CandidateArray()
     generator.generate_matchups(24)
     return generator
 
 
 @pytest.fixture(scope="session")
-def generator18() -> fsched.CandidateGenerator:
+def generator18() -> fsched.CandidateArray:
     """A matchup generator with 18 teams."""
-    generator = fsched.CandidateGenerator()
+    generator = fsched.CandidateArray()
     generator.generate_matchups(18)
     return generator
 
@@ -94,8 +94,8 @@ class TestSchedule:
         """Add a match to the schedule."""
         # Arrange
         output_mgr = fsched.OutputManager(output_path=output_path)
+        generator18.shuffle()
         sched = fsched.Schedule(generator18, output=output_mgr)
-        sched.shuffle_candidates()
         # Act
         sched.add_match()
         # Assert
@@ -119,45 +119,6 @@ class TestSchedule:
             else:
                 assert partnerships == 0
     
-    def test_remove_max_duel_candidates(self, generator18, output_path) -> None:
-        """Remove candidates that would exceed maximum number of duels."""
-        # Arrange
-        output_mgr = fsched.OutputManager(output_path=output_path)
-        sched = fsched.Schedule(generator18, output=output_mgr)
-        sched.shuffle_candidates()
-        sched.add_match(preemptively_remove_candidates=True)
-        # Act
-        nc_duels, nc_candidates = sched.remove_candidates_exceed_max_duels()
-        # Assert
-        assert len(nc_duels) == 9
-        # Each team appears in 3 non-compliant duels.
-        for team in sched[0].teams:
-            team_duels = [team in pair for pair in nc_duels]
-            assert len([result for result in team_duels if result]) == 3
-        # Removed matchups contain at least one non-compliant duel.
-        for matchup in nc_candidates[:10]:
-            assert len(nc_duels & matchup.duels) > 0
-
-    def test_remove_max_partnership_candidates(self, generator18, output_path) -> None:
-        """Remove candidates that would exceed maximum number of partnerships."""
-        # Arrange
-        output_mgr = fsched.OutputManager(output_path=output_path)
-        sched = fsched.Schedule(generator18, output=output_mgr)
-        sched.shuffle_candidates()
-        sched.add_match(preemptively_remove_candidates=True)
-        # Act
-        results = sched.remove_candidates_exceed_max_partnerships()
-        nc_partnerships, nc_candidates = results
-        # Assert
-        assert len(nc_partnerships) == 6
-        # Each team appears in 2 non-compliant partnerships.
-        for team in sched[0].teams:
-            team_duels = [team in pair for pair in nc_partnerships]
-            assert len([result for result in team_duels if result]) == 2
-        # Removed matchups contain at least one non-compliant partnerships.
-        for matchup in nc_candidates[:10]:
-            assert len(nc_partnerships & matchup.partnerships) > 0
-
     def test_quickly_add_match(self, output_path) -> None:
         """Add a matchup without preemptive removal."""
         # Act

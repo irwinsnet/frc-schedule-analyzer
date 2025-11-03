@@ -1,3 +1,3 @@
 from frc_schedule_explorer.core import Matchup, OutputManager
-from frc_schedule_explorer.generators import CandidateGenerator
+from frc_schedule_explorer.generators import CandidateArray
 from frc_schedule_explorer.schedulers import Schedule

@@ -13,20 +13,18 @@ import frc_schedule_explorer as fsched
 logger = logging.getLogger("frc_schedule_explorer")
 
 
-class CandidateGenerator:
+class CandidateArray:
     """Generate all possible team matchups for a competition.
 
-    A possible matchup that could be added to the schedule is called a
-    candidate.
-
-    The teams property lists the teams at the competition.
-    Teams are numbered sequentially starting at 1.
+    Candidates are stored in a memory-efficient array.
     """
 
     teams: list[int]
     """List of teams at the competition, numbered sequentially."""
     sides: np.ndarray
     """All possible sides."""
+    search_start: int
+    """Index of the first row in the array that has not yet been searched."""
     _candidates: np.ndarray
     """All possible matchups."""
     _disable_progress_bar: bool
@@ -35,6 +33,7 @@ class CandidateGenerator:
     def __init__(self):
         """Set verbosity (amount of data output to screen) on initialization."""
         self._disable_progress_bar = logger.level > logging.DEBUG
+        self.search_start = 0
 
     @property
     def num_teams(self) -> int:
@@ -48,13 +47,24 @@ class CandidateGenerator:
 
     def __len__(self) -> int:
         """Number of possible matchups."""
-        return self._candidates.shape[0]
+        return self._candidates.shape[0] - self.search_start
     
     def __getitem__(self, index: int) -> fsched.Matchup:
         """Extract a candidate."""
         return fsched.Matchup(
-            self._candidates[index, :3].tolist(), self._candidates[index, 3:].tolist()
+            self._candidates[index + self.search_start, :3].tolist(),
+            self._candidates[index + self.search_start, 3:].tolist()
         )
+    
+    def swap(self, i: int, j: int) -> None:
+        """Swap two rows of the candidate array. Indexes relative to scan start."""
+        i += self.search_start
+        j += self.search_start
+        self._candidates[[i, j]] = self._candidates[[j, i]]
+
+    def advance_search(self, steps: int) -> None:
+        """Advance the search starting location."""
+        self.search_start += steps
         
     @staticmethod
     def calculate_quantity_sides(num_teams: int) -> int:
@@ -120,7 +130,7 @@ class CandidateGenerator:
         for i, teams3 in enumerate(itertools.combinations(self.teams, 3)):
             self.sides[i] = teams3
 
-    def shuffle_candidates(self) -> None:
+    def shuffle(self) -> None:
         """Randomly reorder the candidates."""
         logger.debug("Shuffling Candidates.")
         rng = np.random.default_rng()

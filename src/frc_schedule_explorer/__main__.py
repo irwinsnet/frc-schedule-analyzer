@@ -47,11 +47,6 @@ def build_parser():
         help="Minimum number of matches before a team can be rescheduled. Default: 1."
     )
     parser.add_argument(
-        "--preemptive",
-        action="store_true",
-        help="Preemptively remove noncompliant candidates. Warning: SLOW!"
-    )
-    parser.add_argument(
         "-n", "--num_matches",
         type=int,
         help="The number of matchups to be scheduled. Defaults to a full schedule."
@@ -77,7 +72,6 @@ def main():
         min_turnaround=args.min_turnaround,
         max_duels=args.max_duels,
         max_partnerships=args.max_partnerships,
-        preemptive=args.preemptive,
         num_matches=args.num_matches,
         reps=args.reps
     )

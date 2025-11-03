@@ -10,18 +10,13 @@ class TestNumpyGenerator:
     def test_generate_candidates(self) -> None:
         """Generate matchup candidates."""
         # Arrange
-        generator = fsched.CandidateGenerator()
+        generator = fsched.CandidateArray()
         num_teams = 18
         # Act
         generator.generate_matchups(num_teams)
         # Assert
         assert generator.num_sides == generator.calculate_quantity_sides(num_teams)
         assert len(generator) == generator.calculate_quantity_candidates(num_teams)
-        print()
-        print("Candidates Size:", sys.getsizeof(generator._candidates))
-        print(generator[0])
-        print(generator[1])
-        generator.shuffle_candidates()
-        print(generator[0])
-        print(generator[1])
+        assert isinstance(generator[0], fsched.Matchup)
+
 
