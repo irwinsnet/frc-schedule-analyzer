@@ -3,6 +3,7 @@
 import csv
 import datetime
 import itertools
+import json
 import logging
 import pathlib
 import pickle
@@ -98,6 +99,10 @@ class Matchup:
         if isinstance(other, Matchup):
             return self.matchup == other.matchup
         return NotImplemented
+    
+    def to_json(self) -> str:
+        """Convert matchup to a JSON string."""
+        return json.dumps([list(self._side_a), list(self._side_b)])
 
 
 class OutputManager:
@@ -161,7 +166,7 @@ class OutputManager:
         logger.addHandler(logging.FileHandler(self.logfile))
         logger.addHandler(logging.StreamHandler(stream=sys.stdout))
 
-    def _save_seed(self) -> None:
+    def _save_seed(self, seed: int) -> None:
         """Save the random generator seed to a file."""
         with open(self.seedpath, "wb") as seedfile:
             pickle.dump(random.getstate(), seedfile, protocol=pickle.HIGHEST_PROTOCOL)
@@ -169,26 +174,31 @@ class OutputManager:
     def _initialize_csv(self) -> None:
         """Create a CSV file and write the header."""
         csv_fields = [
-            "match_number", "matchup", "candidates", "duels", "partnerships", "counts"]
+            "action", "match_number", "matchup", "candidates_remaining",
+            "violated_turnaround", "exceeded_counts",
+            "exceeded_duels", "exceeded_partnerships"]
         with open(self.csvfile, "w", newline="") as csvfile:
             writer = csv.writer(csvfile)
             writer.writerow(csv_fields)
 
     def write_to_csv(
         self,
-        match_number: int,
+        action: str,
+        match_number: int | str = "",
         matchup: int | str = "",
-        compliant_candidates: int | str = "",
-        removed_for_duels: int | str = "",
-        removed_for_partnerships: int | str = "",
-        removed_for_match_counts: int | str = ""
+        candidates_remaining: int | str = "",
+        violated_turnaround: int | str = "",
+        exceeded_counts: int | str = "",
+        exceeded_duels: int | str = "",
+        exceeded_partnerships: int | str = "",
     ) -> None:
         """Write a record to a CSV file."""
         with open(self.csvfile, "a", newline="") as csvfile:
             writer = csv.writer(csvfile)
             writer.writerow([
-                match_number, matchup, compliant_candidates,
-                removed_for_duels, removed_for_partnerships, removed_for_match_counts
+                action, match_number, matchup, candidates_remaining,
+                violated_turnaround, exceeded_counts,
+                exceeded_duels, exceeded_partnerships
             ])
                 
 

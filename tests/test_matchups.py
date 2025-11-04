@@ -97,7 +97,7 @@ class TestSchedule:
         generator18.shuffle()
         sched = fsched.Schedule(generator18, output=output_mgr)
         # Act
-        sched.add_match()
+        sched.add_matchup()
         # Assert
         assert len(sched) == 1
         matchup = sched[0]
