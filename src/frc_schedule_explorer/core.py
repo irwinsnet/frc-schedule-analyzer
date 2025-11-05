@@ -143,7 +143,6 @@ class OutputManager:
         print("\n\nFRC Schedule Explorer...")
         self._set_output_file_paths(output_path)
         self._configure_logging(verbose)
-        self._save_seed()
         self._initialize_csv()
 
     def _set_output_file_paths(self, output_path: Optional[pathlib.Path]) -> None:
@@ -154,9 +153,8 @@ class OutputManager:
             filename = output_path.name        # Has filename suffix, if any
             output_path = output_path.parent   # Convert output_path to a folder path
         base_path = pathlib.Path.cwd() if output_path is None else output_path
-        self.seedpath = (base_path / filename).with_suffix(".seed")
-        self.csvfile = self.seedpath.with_suffix(".csv")
-        self.logfile = self.seedpath.with_suffix(".log")
+        self.logfile = (base_path / filename).with_suffix(".log")
+        self.csvfile = self.logfile.with_suffix(".csv")
 
     def _configure_logging(self, verbose: bool) -> None:
         """Set log handlers and level."""
@@ -165,11 +163,6 @@ class OutputManager:
         logger.setLevel(log_level)
         logger.addHandler(logging.FileHandler(self.logfile))
         logger.addHandler(logging.StreamHandler(stream=sys.stdout))
-
-    def _save_seed(self, seed: int) -> None:
-        """Save the random generator seed to a file."""
-        with open(self.seedpath, "wb") as seedfile:
-            pickle.dump(random.getstate(), seedfile, protocol=pickle.HIGHEST_PROTOCOL)
 
     def _initialize_csv(self) -> None:
         """Create a CSV file and write the header."""

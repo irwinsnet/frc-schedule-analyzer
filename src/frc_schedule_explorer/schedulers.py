@@ -2,6 +2,7 @@
 
 import datetime
 import itertools
+import json
 import logging
 import math
 import pathlib
@@ -57,7 +58,6 @@ class Schedule:
         max_duels: int = 1,
         max_partnerships: int = 1,
         output: Optional[fsched.OutputManager] = None,
-        seed_path: Optional[pathlib.Path] = None
     ) -> None:
         """Initialize all possible matches."""
         self._num_teams = len(candidates.teams)
@@ -73,7 +73,6 @@ class Schedule:
             for pair in itertools.combinations(candidates.teams, 2)
         }
         self.output_manager = fsched.OutputManager() if output is None else output
-        self.seed_path = seed_path
         self.teams_with_max_matches = set()
         self.duels_maxed_out = set()
         self.partnerships_maxed_out = set()
@@ -115,7 +114,7 @@ class Schedule:
             try:
                 candidate = self.candidates[search_index]
             except IndexError:
-                self.output.write_to_csv(
+                self.output_manager.write_to_csv(
                     "exhasted-candidates",
                     candidates_remaining=0,
                     violated_turnaround=len(turnaround_violators),
@@ -124,11 +123,14 @@ class Schedule:
                     exceeded_partnerships=max_partnerships_violated_quantity
                 )
                 logger.info("Exhausted candidate list.")
+                total_noncompliant = (
+                    max_matches_violated_quantity + max_duels_violated_quantity +
+                    max_partnerships_violated_quantity
+                )
                 logger.debug(
                     "Rejected for violating turnaround: %s, noncompliance: %s",
-                    len(turnaround_violators),
-                    max_matches_violated_quantity + max_duels_violated_quantity +
-                    max_partnerships_violated_quantity,
+                    f"{len(turnaround_violators):,}",
+                    f"{total_noncompliant:,}"
                 )
                 return False
             if self._violates_turnaround(candidate):
@@ -149,18 +151,21 @@ class Schedule:
                 continue
             break
         self.sched.append(candidate)
-        self.output.write_to_csv(
+        candidates_remaining = (
+            len(self.candidates) - search_index + len(turnaround_violators) - 1
+        )
+        self.output_manager.write_to_csv(
             "added-match",
             match_number=len(self),
             matchup=candidate.to_json(),
-            candidates_remaining=len(self.candidates) - search_index - 1,
+            candidates_remaining=candidates_remaining,
             violated_turnaround=len(turnaround_violators),
             exceeded_counts=max_matches_violated_quantity,
             exceeded_duels=max_duels_violated_quantity,
             exceeded_partnerships=max_partnerships_violated_quantity
         )
         logger.debug("Added matchup: %s", str(candidate))
-        logger.debug("Candidates remaining: %s", len(self.candidates))
+        logger.debug("Candidates remaining: %s", f"{len(self.candidates):,}")
         logger.debug(
             "Rejected for violating turnaround: %s, noncompliance: %s",
             len(turnaround_violators),
@@ -250,7 +255,7 @@ class Schedule:
         self.min_turnaround_teams = set()
         for matchup in self.sched[-self.min_turnaround :]:
             self.min_turnaround_teams = self.min_turnaround_teams | matchup.teams
-        self.output.write_to_csv(
+        self.output_manager.write_to_csv(
             "updated-counts",
             exceeded_duels=len(self.duels_maxed_out),
             exceeded_partnerships=len(self.partnerships_maxed_out),
@@ -279,13 +284,22 @@ class Schedule:
         max_duels: int = 1,
         max_partnerships: int = 1,
         num_matches: Optional[int] = None,
-        reps: int = 1
+        reps: int = 1,
+        seed: Optional[int] = None
     ) -> None:
         """Run the schedule analyzer."""
         out = fsched.OutputManager(verbose, output_path)
-        candidates = fsched.CandidateArray()
+        candidates = fsched.CandidateArray(seed)
         candidates.generate_matchups(num_teams)
+        out.write_to_csv(
+            "generated-candidates",
+            candidates_remaining=len(candidates)
+        )
         candidates.shuffle()
+        out.write_to_csv(
+            "shuffled-candidates",
+            matchup=json.dumps({"seed": candidates.seed.entropy})
+        )
         sched = Schedule(
             candidates,
             matches_per_team=matches_per_team,
@@ -302,6 +316,6 @@ class Schedule:
             if not sched.add_matchup():
                 break
             logger.debug(f"{match_num:<5}:  {sched.sched[-1]}")
-            logger.debug(f"\tCandidates Remaining: {len(sched.candidates)}:,")
+            logger.debug(f"\tCandidates Remaining: {len(sched.candidates):,}")
             print()
 

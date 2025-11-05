@@ -3,8 +3,10 @@
 import itertools
 import logging
 import math
+from typing import Optional
 
 import numpy as np
+import numpy.random
 import tqdm
 
 import frc_schedule_explorer as fsched
@@ -25,13 +27,16 @@ class CandidateArray:
     """All possible sides."""
     search_start: int
     """Index of the first row in the array that has not yet been searched."""
+    seed: numpy.random.SeedSequence
+    """Specifies the state of the random number generator."""
     _candidates: np.ndarray
     """All possible matchups."""
     _disable_progress_bar: bool
     """Don't show progress bars if True."""
 
-    def __init__(self):
+    def __init__(self, seed: Optional[int] = None) -> None:
         """Set verbosity (amount of data output to screen) on initialization."""
+        self.seed = numpy.random.SeedSequence(seed)
         self._disable_progress_bar = logger.level > logging.DEBUG
         self.search_start = 0
 
@@ -132,6 +137,6 @@ class CandidateArray:
 
     def shuffle(self) -> None:
         """Randomly reorder the candidates."""
-        logger.debug("Shuffling Candidates.")
-        rng = np.random.default_rng()
+        logger.info("Shuffling Candidates. Seed: %s", self.seed.entropy)
+        rng = np.random.default_rng(self.seed)
         rng.shuffle(self._candidates, axis=0)
